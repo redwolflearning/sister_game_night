@@ -81,6 +81,12 @@
   .mine .bubble{background:#1565c0;color:#fff}
   .chatForm{display:flex;gap:6px;margin-top:8px}
   .chatForm input{flex:1;min-width:0;margin:0}
+  #emojiBtn{background:#efe6d8;border:1px solid var(--line);font-size:17px;padding:9px 11px}
+  .chatForm button{margin:0}
+  #emojiPanel{display:flex;flex-wrap:wrap;gap:2px;border:1px solid var(--line);border-radius:9px;padding:6px;margin-top:8px}
+  #emojiPanel button{background:transparent;font-size:22px;padding:5px 6px;margin:0}
+  #emojiPanel button:hover{background:#efe6d8}
+  #drawnBox{text-align:center;font-size:17px;margin:12px 0 0}
   @media (max-width:900px){ .gameLayout{display:block} }
   @media (max-width:600px){
     header p{display:none} header h1{font-size:25px}
@@ -126,7 +132,7 @@
       <h2>How to play</h2>
       <ul>
         <li>Everyone starts with 7 cards. On your turn, play one that matches the top card's <strong>color, number or picture</strong>.</li>
-        <li>Can't play, or don't want to? <strong>Draw one card.</strong> If it fits you can play it right away, or keep it.</li>
+        <li>Can't play, or don't want to? <strong>Draw one card.</strong> If it fits, you choose: play it right away, or keep it for later. That goes for Any Color cards too.</li>
         <li><strong>💤 Nap:</strong> the next player misses a turn.</li>
         <li><strong>🔄 U-Turn:</strong> play goes the other way. With 2 players, it works like a Nap.</li>
         <li><strong>+2 Take Two:</strong> the next player draws 2 and misses a turn.</li>
@@ -162,13 +168,14 @@
           </div>
           <p class="colorNow">Color to match: <span id="colorNow"></span> &nbsp;<span id="dirNow"></span></p>
           <p id="lastMsg"></p>
+          <div id="drawnBox" class="notice hidden"><div id="drawnText" style="margin-bottom:6px"></div>
+            <button id="keepBtn">Keep it &amp; end my turn</button> <button id="playDrawnBtn" class="green">Play it now</button></div>
           <div id="roundBox" class="hidden" style="text-align:center"><button id="nextBtn" class="green"></button><p id="nextHint"></p></div>
           <div id="offlineBox" class="notice hidden" style="margin-top:10px"></div>
         </div>
         <div class="card">
           <h3>Your cards</h3>
           <div id="hand"></div>
-          <button id="keepBtn" class="secondary hidden">Keep it &amp; end turn</button>
           <button id="oneBtn">Last card!</button>
           <button id="catchBtn" class="hidden"></button>
           <p id="actionMsg" aria-live="polite"></p>
@@ -178,8 +185,10 @@
         <div class="card">
           <h3>Chat</h3>
           <div id="chatLog"></div>
+          <div id="emojiPanel" class="hidden" aria-label="Emoji picker"></div>
           <form id="chatForm" class="chatForm">
             <input type="text" id="chatInput" maxlength="300" placeholder="Say something…" aria-label="Chat message">
+            <button id="emojiBtn" type="button" title="Add an emoji" aria-label="Add an emoji">😀</button>
             <button>Send</button>
           </form>
         </div>
@@ -548,7 +557,9 @@ function renderGame(){
     var ok = mine && (!myDrawnId || myDrawnId === c.id) && canPlay(c, pub.top, pub.color);
     return '<button class="' + cardClass(c) + (ok ? " can" : mine ? " dim" : "") + (fresh[c.id] ? " fresh" : "") + '" data-id="' + c.id + '" aria-label="' + cardName(c) + (ok ? ", can play" : "") + '">' + cardInner(c) + "</button>";
   }).join("");
-  $("keepBtn").classList.toggle("hidden", !(mine && myDrawnId));
+  var drawn = mine && myHand.filter(function(c){ return c.id === myDrawnId; })[0];
+  $("drawnBox").classList.toggle("hidden", !drawn);
+  if (drawn) $("drawnText").innerHTML = "You drew <strong>" + cardName(drawn) + "</strong>. It's up to you:";
   $("oneBtn").disabled = !(playing && !me.called && (me.count === 1 || (me.count === 2 && mine)));
   $("oneBtn").textContent = me.called ? "Last card called ✓" : "Last card!";
   $("catchBtn").classList.toggle("hidden", !(vuln && vuln.id !== myId));
@@ -597,14 +608,17 @@ function hostNext(){ if (!isHost || !G) return; var e = nextRound(G); if (e) act
 $("startBtn").addEventListener("click", hostNext);
 $("nextBtn").addEventListener("click", hostNext);
 $("hand").addEventListener("click", function(e){
-  var el = e.target.closest("[data-id]"); if (!el) return;
+  var el = e.target.closest("[data-id]"); if (el) tapCard(el.dataset.id);
+});
+$("playDrawnBtn").addEventListener("click", function(){ if (myDrawnId) tapCard(myDrawnId); });
+function tapCard(id){
   if (!myTurn()) return actionMsg("It's not your turn yet.");
-  var c = myHand.filter(function(x){ return x.id === el.dataset.id; })[0];
+  var c = myHand.filter(function(x){ return x.id === id; })[0];
   if (myDrawnId && myDrawnId !== c.id) return actionMsg("You drew a card, so you can only play that one or keep it.");
   if (!canPlay(c, pub.top, pub.color)) return actionMsg("That card doesn't match the color, number or picture.");
   if (isWild(c)){ pickCard = c.id; $("picker").classList.remove("hidden"); $("pickBtns").firstChild.focus(); }
   else send({ type:"play", cardId:c.id });
-});
+}
 $("pickBtns").innerHTML = COLORS.map(function(c, i){ return '<button class="chip k' + i + '" data-c="' + i + '">' + c.sym + " " + c.name + "</button>"; }).join("");
 $("pickBtns").addEventListener("click", function(e){
   var el = e.target.closest("[data-c]"); if (!el || !pickCard) return;
@@ -618,6 +632,16 @@ $("catchBtn").addEventListener("click", function(){ send({ type:"catch" }); });
 $("offlineBox").addEventListener("click", function(e){
   var el = e.target.closest("[data-remove]"); if (!el || !isHost) return;
   var p = find(G, el.dataset.remove); if (p && !p.online){ removePlayer(G, p.id); broadcast(); }
+});
+var EMOJIS = ["😀","😄","😂","🤣","😊","🙂","😉","😍","😘","😜","🤗","😎","😴","🤔","😮","😢","👍","👎","👏","🙏","🤞","✌️","❤️","💜","⭐","🌟","🎉","🏆","🍀","🌸"];
+$("emojiPanel").innerHTML = EMOJIS.map(function(e){ return '<button type="button">' + e + "</button>"; }).join("");
+$("emojiBtn").addEventListener("click", function(){ $("emojiPanel").classList.toggle("hidden"); });
+$("emojiPanel").addEventListener("click", function(e){
+  var b = e.target.closest("button"); if (!b) return;
+  var inp = $("chatInput"), at = inp.selectionStart, text = inp.value.slice(0, at) + b.textContent + inp.value.slice(inp.selectionEnd);
+  if (text.length > inp.maxLength) return;
+  inp.value = text; inp.focus(); at += b.textContent.length; inp.setSelectionRange(at, at);
+  $("emojiPanel").classList.add("hidden");
 });
 $("chatForm").addEventListener("submit", function(e){
   e.preventDefault(); var t = $("chatInput").value.trim(); if (!t) return;
